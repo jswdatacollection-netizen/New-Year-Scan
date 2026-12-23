@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>New Year 2027 - Gate Scanner</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.4 system-ui,Arial,sans-serif;background:#eef2f7;color:#1c2733}
+main{max-width:520px;margin:0 auto;padding:12px}h1{font-size:1.15rem;background:#12355b;color:#fff;padding:14px;border-radius:10px;margin:0}
+h2{font-size:1rem;color:#12355b;margin:0 0 6px}section{background:#fff;border-radius:10px;padding:14px;margin-top:10px}
+button,input{font:inherit;padding:11px;border-radius:8px;border:1px solid #b8c4d2;max-width:100%}
+button{background:#12355b;color:#fff;border:0;cursor:pointer}button.off{background:#c9d3e0;color:#12355b}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}input[type=text],input[type=password]{flex:1;min-width:0;width:100%}
+video{width:100%;border-radius:10px;background:#000;margin-top:8px}
+#result{margin-top:10px;padding:18px;border-radius:10px;background:#eef2f7;font-size:1.2rem;font-weight:700;text-align:center;white-space:pre-line}
+#result.ok{background:#137333;color:#fff}#result.bad{background:#b00020;color:#fff}
+canvas.pass{width:100%;border:1px solid #b8c4d2;margin-top:6px}
+.note{font-size:.85rem;color:#5a6776}[hidden]{display:none!important}
+@media print{body{background:#fff}main>:not(#passTab),#passTab>section:first-child,.pass-bar{display:none!important}.one{break-after:page}canvas.pass{border:0;max-height:95vh;width:auto;max-width:100%}}
+</style></head><body><main>
+<h1>New Year 2027 - Gate Scanner</h1>
+<section><video id="v" playsinline muted></video>
+<div class="bar"><button id="start">Start camera</button></div>
+<div class="bar"><input type="text" id="code" placeholder="Or type the code on the pass"><button id="go">Check</button></div>
+<div id="result" role="alert">Ready to scan</div></section>
+<section><h2 id="count"></h2><div class="bar"><button id="xl">Download Excel record</button><button id="wipe" class="off">Clear scan record</button></div></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){alert("This browser could not save data. Do not use Private / Incognito mode.")}};
+const SALT="6aae8395449e0359fcd38f95";
+const NAMES={SELF:"Self",SPOUSE:"Spouse",CHILD1:"Child 1",CHILD2:"Child 2",CHILD3:"Child 3",FATHER:"Father",MOTHER:"Mother",FATHERIN:"Father-in-law",MOTHERIN:"Mother-in-law"};
+let entered=read("sc_in",{}),log=read("sc_log",[]),audio,last="",lastAt=0;
+async function hash(t){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+function beep(ok){
+  try{audio=audio||new AudioContext();const o=audio.createOscillator();o.frequency.value=ok?900:220;o.connect(audio.destination);o.start();o.stop(audio.currentTime+(ok?.15:.8))}catch(e){}
+  if(navigator.vibrate)navigator.vibrate(ok?100:[300,100,300]);
+}
+function show(ok,t){$("result").className=ok?"ok":"bad";$("result").textContent=t;beep(ok)}
+function record(who,result,code){log.push([new Date().toLocaleString("en-IN"),who,result,code]);save("sc_log",log)}
+async function check(raw){
+  const c=raw.trim().toUpperCase();if(!c)return;
+  const p=c.split("-"),sig=p.pop()||"",key=p.pop()||"",id=p.join("-"),rel=NAMES[key];
+  const ok=!!rel&&!!id&&(sig.length===6||sig.length===12)&&(await hash(SALT+"|"+id+"|"+rel)).toUpperCase().startsWith(sig);
+  const who=ok?id+" - "+rel:"";
+  if(!ok){record("","Not registered",c);show(false,"ALERT: NOT REGISTERED\n"+c)}
+  else if(entered[who]){record(who,"Already entered",c);show(false,"ALERT: ALREADY ENTERED\n"+who+"\nat "+entered[who])}
+  else{entered[who]=new Date().toLocaleTimeString("en-IN");save("sc_in",entered);record(who,"Allowed",c);show(true,"ALLOW ENTRY\n"+who);counts()}
+}
+function counts(){$("count").textContent="Entered: "+Object.keys(entered).length}
+$("wipe").onclick=()=>{
+  if(!confirm("Delete all entries and the scan record from this phone?"))return;
+  ["sc_in","sc_log"].forEach(k=>localStorage.removeItem(k));entered={};log=[];counts();
+};
+$("go").onclick=()=>{check($("code").value);$("code").value=""};
+$("xl").onclick=()=>{
+  if(!log.length){alert("No scans yet.");return}
+  const cell=v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+  const rows=[["Scan time","Emp ID - Relation","Result","QR code"],...log];
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+rows.map(r=>r.map(cell).join(",")).join("\r\n")],{type:"text/csv"}));
+  a.download="NewYear2027_Entry_Record.csv";a.click();
+};
+$("start").onclick=async()=>{
+  if(typeof jsQR!=="function"){show(false,"Scanner library did not load. Check internet.");return}
+  const v=$("v");
+  try{v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});await v.play()}
+  catch(e){show(false,"Camera not available. Open the web link in Safari or Chrome and allow camera.");return}
+  $("start").disabled=true;
+  const cv=document.createElement("canvas"),x=cv.getContext("2d",{willReadFrequently:true});
+  (function tick(){
+    if(v.videoWidth){
+      cv.width=v.videoWidth;cv.height=v.videoHeight;x.drawImage(v,0,0);
+      const r=jsQR(x.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);
+      if(r&&r.data){const now=Date.now();if(r.data!==last||now-lastAt>3000)check(r.data);last=r.data;lastAt=now}
+    }
+    setTimeout(tick,150);
+  })();
+};
+counts();
+</script></body></html>
