@@ -8,9 +8,9 @@ h2{font-size:1rem;color:#12355b;margin:0 0 6px}section{background:#fff;border-ra
 button,input{font:inherit;padding:11px;border-radius:8px;border:1px solid #b8c4d2;max-width:100%}
 button{background:#12355b;color:#fff;border:0;cursor:pointer}button.off{background:#c9d3e0;color:#12355b}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}input[type=text],input[type=password]{flex:1;min-width:0;width:100%}
-video{width:100%;border-radius:10px;background:#000;margin-top:8px}
+video{width:100%;max-height:38vh;object-fit:cover;border-radius:10px;background:#000;margin-top:8px}
 #result{margin-top:10px;padding:18px;border-radius:10px;background:#eef2f7;font-size:1.2rem;font-weight:700;text-align:center;white-space:pre-line}
-#result.ok{background:#137333;color:#fff}#result.bad{background:#b00020;color:#fff}
+#result.wait{background:#fbbc04;color:#1c2733}#allow{flex:1;background:#137333;font-size:1.3rem;font-weight:700;padding:16px}#result.ok{background:#137333;color:#fff}#result.bad{background:#b00020;color:#fff}
 canvas.pass{width:100%;border:1px solid #b8c4d2;margin-top:6px}
 .note{font-size:.85rem;color:#5a6776}[hidden]{display:none!important}
 @media print{body{background:#fff}main>:not(#passTab),#passTab>section:first-child,.pass-bar{display:none!important}.one{break-after:page}canvas.pass{border:0;max-height:95vh;width:auto;max-width:100%}}
@@ -19,7 +19,8 @@ canvas.pass{width:100%;border:1px solid #b8c4d2;margin-top:6px}
 <section><video id="v" playsinline muted></video>
 <div class="bar"><button id="start">Start camera</button></div>
 <div class="bar"><input type="text" id="code" placeholder="Or type the code on the pass"><button id="go">Check</button></div>
-<div id="result" role="alert">Ready to scan</div></section>
+<div id="result" role="alert">Ready to scan</div>
+<div class="bar" id="ask" hidden><button id="allow">Allow entry</button><button id="skip" class="off">Cancel</button></div></section>
 <section><h2 id="count"></h2><div class="bar"><button id="xl">Download Excel record</button><button id="wipe" class="off">Clear scan record</button></div></section>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
@@ -35,7 +36,11 @@ function beep(ok){
   try{audio=audio||new AudioContext();const o=audio.createOscillator();o.frequency.value=ok?900:220;o.connect(audio.destination);o.start();o.stop(audio.currentTime+(ok?.15:.8))}catch(e){}
   if(navigator.vibrate)navigator.vibrate(ok?100:[300,100,300]);
 }
-function show(ok,t){$("result").className=ok?"ok":"bad";$("result").textContent=t;beep(ok)}
+let pending=null,timer;
+function box(cls,t){clearTimeout(timer);pending=null;$("ask").hidden=true;$("result").className=cls;$("result").textContent=t}
+function ready(){box("","Ready to scan")}
+function later(ms){timer=setTimeout(ready,ms)}
+function show(ok,t){box(ok?"ok":"bad",t);beep(ok);later(ok?2000:4000)}
 function record(who,result,code){log.push([new Date().toLocaleString("en-IN"),who,result,code]);save("sc_log",log)}
 async function check(raw){
   const c=raw.trim().toUpperCase();if(!c)return;
@@ -44,13 +49,19 @@ async function check(raw){
   const who=ok?id+" - "+rel:"";
   if(!ok){record("","Not registered",c);show(false,"ALERT: NOT REGISTERED\n"+c)}
   else if(entered[who]){record(who,"Already entered",c);show(false,"ALERT: ALREADY ENTERED\n"+who+"\nat "+entered[who])}
-  else{entered[who]=new Date().toLocaleTimeString("en-IN");save("sc_in",entered);record(who,"Allowed",c);show(true,"ALLOW ENTRY\n"+who);counts()}
+  else{box("wait","VALID PASS\n"+who);pending={who,c};$("ask").hidden=false;beep(true)}
 }
 function counts(){$("count").textContent="Entered: "+Object.keys(entered).length}
 $("wipe").onclick=()=>{
   if(!confirm("Delete all entries and the scan record from this phone?"))return;
-  ["sc_in","sc_log"].forEach(k=>localStorage.removeItem(k));entered={};log=[];counts();
+  ["sc_in","sc_log"].forEach(k=>localStorage.removeItem(k));entered={};log=[];last="";counts();ready();
 };
+$("allow").onclick=()=>{
+  if(!pending)return;const {who,c}=pending;
+  entered[who]=new Date().toLocaleTimeString("en-IN");save("sc_in",entered);record(who,"Allowed",c);counts();
+  show(true,"ENTRY ALLOWED\n"+who);
+};
+$("skip").onclick=()=>{last="";ready()};
 $("go").onclick=()=>{check($("code").value);$("code").value=""};
 $("xl").onclick=()=>{
   if(!log.length){alert("No scans yet.");return}
